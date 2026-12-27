@@ -1,0 +1,9 @@
+{
+	"schemaVersion": 1,
+	"id": "cryclient-test",
+	"version": "1.0.0",
+	"name": "Cry Client tests",
+	"environment": "client",
+	"entrypoints": { "fabric-client-gametest": ["dev.cry.test.CryClientTest"] },
+	"depends": { "cryclient": "*" }
+}

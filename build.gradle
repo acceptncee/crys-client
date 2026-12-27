@@ -1,0 +1,60 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+repositories {
+	exclusiveContent {
+		forRepository { maven { name = "Modrinth"; url = "https://api.modrinth.com/maven" } }
+		filter { includeGroup "maven.modrinth" }
+	}
+}
+
+// -Pcurse builds the CurseForge version: only our own code, nobody else's mods inside
+def curse = project.hasProperty('curse')
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// World hosting, FPS and config mods. Bundled in the normal build, separate downloads in the CurseForge one.
+	def others = ["e4mc:${project.e4mc_version}", "modmenu:l3vdx2pJ", "placeholder-api:lXytLqWj", "lithium:W9og9eYF", "ferrite-core:d5ddUdiB",
+		"immediatelyfast:T5V2fmpY", "moreculling:loquqFkT", "cloth-config:vlfDgGDj", "dynamic-fps:czyFT0J7", "badoptimizations:Yvs8Kmgr"]
+	others.each { m ->
+		if (curse) { compileOnly "maven.modrinth:${m}" }
+		else { implementation "maven.modrinth:${m}"; include "maven.modrinth:${m}" }
+	}
+	// Sodium / Entity Culling can't be bundled; only compiled against for optional integration
+	// test-only: run the game tests with Sodium + Entity Culling installed
+	if (!curse) localRuntime "maven.modrinth:entityculling:GhNW7PQ9"
+	if (!curse) localRuntime "maven.modrinth:sodium:WpLMZKBh"
+	compileOnly "maven.modrinth:sodium:WpLMZKBh"
+}
+
+processResources {
+	def version = project.version
+	def title = project.hasProperty('curse') ? "Cry's Essentials" : "Cry Client"
+	inputs.property "version", version
+	inputs.property "title", title
+	filesMatching("fabric.mod.json") { expand "version": version, "title": title }
+}
+
+tasks.withType(JavaCompile).configureEach { it.options.release = 25 }
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+base { archivesName = project.archives_base_name }
+
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = "cryclient-test"
+		enableGameTests = false
+		enableClientGameTests = true
+		eula = true
+	}
+}
+

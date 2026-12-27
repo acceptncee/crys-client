@@ -1,0 +1,22 @@
+{
+	"schemaVersion": 1,
+	"id": "cryclient",
+	"version": "${version}",
+	"name": "${title}",
+	"description": "All-in-one QOL client: ClickGUI (Delete), render tweaks, HUD editor, world hosting.",
+	"authors": ["cry"],
+	"contact": { "sources": "https://github.com/acceptncee/crys-client" },
+	"license": "MIT",
+	"icon": "assets/cryclient/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["dev.cry.client.CryClient"]
+	},
+	"mixins": ["cryclient.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

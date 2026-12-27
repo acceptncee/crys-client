@@ -1,0 +1,10 @@
+{
+ "key.category.cryclient.main": "Cry Client",
+ "key.cryclient.open_gui": "Open Cry Client menu",
+ "key.cryclient.zoom": "Zoom",
+ "key.cryclient.add_waypoint": "Add waypoint",
+ "key.cryclient.waypoints": "Manage waypoints",
+ "key.cryclient.screenshots": "Screenshot manager",
+ "key.cryclient.hub": "Cry Hub (quests & shop)",
+ "key.cryclient.emotes": "Emote wheel"
+}

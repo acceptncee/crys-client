@@ -67,6 +67,7 @@ public final class Intro {
 		float go = (float) Math.pow(Math.max(0, Math.min(1, (t - TOUCH - 0.02f) / 0.98f)), 2.7);
 		var menu = ModuleManager.get(dev.cry.client.module.client.MainMenu.class);
 		scene.lively = menu == null ? 1 : menu.lively.getFloat() / 100f;
+		scene.bothOrbs = menu != null && menu.rightHand.is("Orbs");
 		scene.time = t;
 		scene.opening(t);
 		scene.dist = scene.dist * (1 - go) + 0.012f * go;

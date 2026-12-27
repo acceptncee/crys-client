@@ -106,6 +106,8 @@ public class CryTitleScreen extends Screen {
 	/** True if this frame's background was already blurred. */
 	public boolean blurred;
 	private long sceneStart = 0;
+	/** Set by the Cry menu while it is open on top: it draws its own hands. */
+	public boolean backdropOnly = false;
 	/** Tests set this to look at an exact moment. */
 	public static float fixedTime = -1;
 	private final dev.cry.client.gui.Scene3D scene = new dev.cry.client.gui.Scene3D();
@@ -121,6 +123,8 @@ public class CryTitleScreen extends Screen {
 		}
 		float t = !anim ? 100 : fixedTime >= 0 ? fixedTime : sceneStart == 0 ? 0 : (System.nanoTime() - sceneStart) / 1e9f;
 		scene.time = anim ? t : 0;
+		scene.bothOrbs = m.rightHand.is("Orbs");
+		scene.hands = !backdropOnly;
 		scene.lively = m.lively.getFloat() / 100f;
 		scene.opening(t);
 		// the mouse takes over the camera once the opening has finished

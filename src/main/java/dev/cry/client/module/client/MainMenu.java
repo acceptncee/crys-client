@@ -11,6 +11,7 @@ import net.fabricmc.loader.api.FabricLoader;
 public class MainMenu extends Module {
 	public final ModeSetting background = add(new ModeSetting("Scene", "What's behind the menu", "Hands", "Hands", "Panorama", "Gradient", "Image"));
 	public final NumberSetting motion = add(new NumberSetting("Motion", "How much the scene follows your mouse (%)", 100, 0, 200, 10)).visibleWhen(() -> background.is("Hands"));
+	public final ModeSetting rightHand = add(new ModeSetting("Right hand", "What the right hand is made of, here and in the 3D intro", "Skin", "Skin", "Orbs")).visibleWhen(() -> background.is("Hands"));
 	public final NumberSetting lively = add(new NumberSetting("Background effects", "Strength of the moving clouds, waves, rays and shooting stars, also in the 3D intro (%)", 100, 0, 150, 10)).visibleWhen(() -> background.is("Hands"));
 	public final TextSetting image = add(new TextSetting("Image file", "File in the menu backgrounds folder", "", 128)).visibleWhen(() -> background.is("Image"));
 	public final BoolSetting blur = add(new BoolSetting("Blur background", "Soft blur behind the buttons", false));

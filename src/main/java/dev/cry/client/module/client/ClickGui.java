@@ -10,6 +10,7 @@ public class ClickGui extends Module {
 	public final BoolSetting animations = add(new BoolSetting("Animations", "Animate menus when they open", true));
 	public final ModeSetting intro = add(new ModeSetting("3D intro", "The 3 second 3D scene when you open this menu with its key. Press any key or click to skip it.", "Every time", "Every time", "Once per session", "Off"));
 	public final BoolSetting introSound = add(new BoolSetting("Intro sound", "Play sounds during the 3D intro", true)).visibleWhen(() -> !intro.is("Off"));
+	public final NumberSetting ghostHands = add(new NumberSetting("Circling hands", "Two faint orb hands that slowly circle the tear behind this menu (%). 0 turns them off.", 30, 0, 100, 5));
 	public final ModeSetting openAnim = add(new ModeSetting("Open animation", "How menus appear", "Pop", "Fade", "Slide", "Zoom", "Pop", "Drop")).visibleWhen(animations::get);
 	public final NumberSetting animSpeed = add(new NumberSetting("Animation time", "How long the open animation takes (ms)", 260, 80, 800, 20)).visibleWhen(animations::get);
 

@@ -184,10 +184,44 @@ public class ClickGuiScreen extends Screen {
 		if (intro != null && !intro.revealing()) return;
 		if (minecraft.level == null && parent instanceof dev.cry.client.menu.CryTitleScreen t) {
 			// keep the title screen's scene alive behind the menu
+			t.backdropOnly = ModuleManager.CLICK_GUI.ghostHands.get() > 0;
 			t.extractBackground(g, mouseX, mouseY, a);
+			t.backdropOnly = false;
 			if (ModuleManager.CLICK_GUI.blur.get() && !t.blurred) { g.nextStratum(); g.blurBeforeThisStratum(); } // only one blur per frame is allowed
 		} else if (ModuleManager.CLICK_GUI.blur.get()) extractBlurredBackground(g);
 		g.fill(0, 0, width, height, Theme.dim());
+	}
+
+	private final Scene3D ghost = new Scene3D();
+	/** Tests set this to look at an exact moment (seconds since the menu appeared). */
+	public static float ghostTime = -1;
+
+	/** Two faint orb hands circling the tear, glowing faintly through the panels. */
+	private void drawGhost(GuiGraphicsExtractor g) {
+		float strength = ModuleManager.CLICK_GUI.ghostHands.getFloat() / 100f;
+		if (strength <= 0) return;
+		boolean anim = ModuleManager.CLICK_GUI.animations.get();
+		float t = ghostTime >= 0 ? ghostTime : intro != null && !revealed ? 0 : (System.currentTimeMillis() - openedAt) / 1000f;
+		if (!anim) t = 20;
+		ghost.time = t;
+		ghost.form = anim ? t * 0.9f : 10;
+		ghost.alpha = strength * 0.85f * (anim ? Scene3D.smooth(t / 0.9f) : 1);
+		ghost.drop = Scene3D.smooth((t - 0.2f) / 0.8f);
+		ghost.light = 0.85f + 0.15f * (float) Math.sin(t * 1.3f);
+		// one lap takes about 26 seconds, starting from the pose the intro ends on
+		ghost.spin = -0.24f * (t - 1.2f * (1 - (float) Math.exp(-t / 1.2f)));
+		ghost.curl = 0.90f + 0.08f * (float) Math.sin(t * 0.55f);
+		ghost.apart = 0.10f + 0.05f * (float) Math.sin(t * 0.7f);
+		ghost.dist = 1.22f;
+		ghost.armLength = 1.35f;
+		ghost.yaw = 7 * (float) Math.sin(t * 0.21f);
+		float c = t % 6.5f;
+		ghost.wave = t > 6.5f && c < 1.8f ? c * 1.5f : -1;
+		ghost.waveStrength = 0.6f;
+		g.pose().pushMatrix();
+		g.pose().scale(1 / k, 1 / k);
+		ghost.ghost(g, minecraft.getWindow().getGuiScaledWidth(), minecraft.getWindow().getGuiScaledHeight());
+		g.pose().popMatrix();
 	}
 
 	@Override
@@ -207,6 +241,10 @@ public class ClickGuiScreen extends Screen {
 		int pmx = mx, pmy = my;
 		if (openModule != null && winRect != null && in(mx, my, winRect[0], winRect[1], winRect[2], winRect[3])) { pmx = -1000; pmy = -1000; }
 		for (Panel p : panels) drawPanel(g, p, pmx, pmy);
+		// shines through the panels, but stays under an open settings window
+		g.nextStratum();
+		drawGhost(g);
+		g.nextStratum();
 		if (openModule != null) drawWindow(g, openModule, mx, my);
 		g.nextStratum();
 		drawBottomBar(g, mx, my);

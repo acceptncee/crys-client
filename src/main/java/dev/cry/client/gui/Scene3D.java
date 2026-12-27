@@ -26,10 +26,27 @@ import org.joml.Matrix3x2f;
 public final class Scene3D {
 	private static final float DIST = 13.572f, PITCH = 5.92f, LENS = 96 / 36f, AIM_Z = -0.10f;
 
-	private static short[] orbPos;
-	private static byte[] orbDir, orbLum, orbVis;
-	private static float[] orbLoose;
-	private static int orbCount, steps, gx, gy;
+	/** One hand made of orbs, stored at several steps between a fist and an open hand. */
+	private static final class Orbs {
+		short[] pos;
+		byte[] dir, lum, vis;
+		float[] loose;
+		int count, steps;
+
+		Orbs(DataInputStream a) throws java.io.IOException {
+			count = a.readInt(); steps = a.readInt();
+			loose = new float[count];
+			for (int i = 0; i < count; i++) loose[i] = a.readFloat();
+			pos = new short[count * steps * 3];
+			java.nio.ByteBuffer.wrap(a.readNBytes(pos.length * 2)).asShortBuffer().get(pos);
+			dir = a.readNBytes(count * steps * 3);
+			lum = a.readNBytes(count * steps);
+			vis = a.readNBytes(count * steps);
+		}
+	}
+
+	private static Orbs left, right;
+	private static int gx, gy;
 	private static float[] rnd, hand;
 	private static byte[] cells;
 	private static boolean failed = false;
@@ -62,30 +79,33 @@ public final class Scene3D {
 	/** Moves the picture up or down, as a fraction of the height. */
 	public float shiftY = 0;
 
+	/** Both hands made of orbs instead of one of skin. */
+	public boolean bothOrbs = false;
+	/** False leaves the hands and the drop out, so only the background is drawn. */
+	public boolean hands = true;
+	/** Degrees both arms hang below their resting place, turning at the elbow. */
+	public float lower = 0;
+	/** Turns everything around the drop (radians). */
+	public float spin = 0;
+	/** Orbs further along the arm than this fade out; big = the whole arm. */
+	public float armLength = 99;
+
 	private float px, py, pz, rx, ry, ux, uy, uz, fx, fy, fz, foc, cx, cy;
 	private float ox, oy, oz;
 
 	public static void load() {
-		if (orbPos != null || failed) return;
-		try (DataInputStream a = open("orbs"); DataInputStream b = open("hand")) {
-			int n = a.readInt(), k = a.readInt();
-			orbLoose = new float[n];
-			for (int i = 0; i < n; i++) orbLoose[i] = a.readFloat();
-			short[] o = new short[n * k * 3];
-			java.nio.ByteBuffer.wrap(a.readNBytes(o.length * 2)).asShortBuffer().get(o);
-			orbDir = a.readNBytes(n * k * 3);
-			orbLum = a.readNBytes(n * k);
-			orbVis = a.readNBytes(n * k);
-			steps = k;
+		if (right != null || failed) return;
+		try (DataInputStream a = open("orbs"); DataInputStream c = open("orbs_right"); DataInputStream b = open("hand")) {
+			left = new Orbs(a);
+			Orbs other = new Orbs(c);
 			gx = b.readInt(); gy = b.readInt();
 			hand = new float[(gx + 1) * (gy + 1) * 3];
 			for (int i = 0; i < hand.length; i++) hand[i] = b.readFloat();
 			cells = b.readNBytes(gx * gy);
 			Random r = new Random(4);
-			rnd = new float[n * 4];
+			rnd = new float[Math.max(left.count, other.count) * 4];
 			for (int i = 0; i < rnd.length; i++) rnd[i] = r.nextFloat();
-			orbCount = n;
-			orbPos = o;
+			right = other;
 		} catch (Exception e) {
 			failed = true;
 			CryClient.LOGGER.warn("Couldn't load the menu scene", e);
@@ -127,6 +147,9 @@ public final class Scene3D {
 		curl = clamp((t - 0.50f) / 1.24f);
 		yaw = 25 * c; pitch = 3.5f * c; dist = 1 - 0.14f * c; aim = 0.22f * c;
 		apart = (1 - out((t - 0.02f) / 1.1f)) * 1.3f - 0.30f * (1 - smooth(curl));
+		// the arms swing up from below, go a touch too high, then settle
+		float up = clamp((t - 0.10f) / 1.15f), sink = clamp((t - 0.85f) / 1.15f);
+		lower = 25 * (1 - smooth(up)) - 2.6f * (float) Math.pow(Math.sin(Math.PI * sink), 2);
 		light = smooth((t - 0.3f) / 1.1f);
 		drop = smooth((t - 0.75f) / 0.6f);
 		form = t;
@@ -159,7 +182,7 @@ public final class Scene3D {
 		}
 
 		camera(yaw, PITCH + pitch, DIST * dist, w, h, shiftY);
-		boolean hasDrop = project(0, 0, 0);
+		boolean hasDrop = project(0, 0, 0) && hands;
 		float dropX = ox, dropY = oy, near = hasDrop ? DIST / oz : 0;
 		Mesh add = new Mesh(g, RenderPipelines.GUI_NAUSEA_OVERLAY, halo(), w, h, 80);
 		if (hasDrop) {
@@ -178,9 +201,43 @@ public final class Scene3D {
 			ray.submit(g);
 		}
 
-		rightHand(g, w, h, al);
-		leftHand(g, w, h);
-		if (hasDrop && drop > 0.01f) {
+		if (hands) {
+			if (bothOrbs) orbHand(g, w, h, false); else rightHand(g, w, h, al);
+			orbHand(g, w, h, true);
+		}
+		if (hasDrop) drawDrop(g, w, h, dropX, dropY, near, al);
+		Mesh front = new Mesh(g, RenderPipelines.GUI_NAUSEA_OVERLAY, halo(), w, h, 40);
+		motes(front, w, true);
+		front.submit(g);
+	}
+
+	/** Only the two orb hands slowly circling the drop, see-through and without a background. For behind the menu. */
+	public void ghost(GuiGraphicsExtractor g, int w, int h) {
+		load();
+		int al = Math.round(255 * clamp(alpha));
+		if (al <= 0 || failed) return;
+		camera(yaw, PITCH + pitch, DIST * dist, w, h, shiftY);
+		if (!project(0, 0, 0)) return;
+		float dx = ox, dy = oy, near = DIST / oz;
+		Mesh add = new Mesh(g, RenderPipelines.GUI_NAUSEA_OVERLAY, halo(), w, h, 1);
+		add.dot(dx, dy, h * 0.20f, glow(0x5B36D8, 0.40f * light * alpha));
+		add.submit(g);
+		onlyLight = true;
+		orbHand(g, w, h, false);
+		orbHand(g, w, h, true);
+		onlyLight = false;
+		// the tear, also as pure light
+		float k = foc / LENS / 1920f * near * drop;
+		Mesh d = new Mesh(g, RenderPipelines.GUI_NAUSEA_OVERLAY, tear(), w, h, 1);
+		d.quad(dx - 52 * k, dy - 82 * k, dx + 52 * k, dy + 58 * k, 0, 0, 1, 1, glow(0xC9B6FF, alpha * 1.5f));
+		d.submit(g);
+	}
+
+	/** Draws the orbs by adding light only, so nothing underneath gets covered. */
+	private boolean onlyLight = false;
+
+	private void drawDrop(GuiGraphicsExtractor g, int w, int h, float dropX, float dropY, float near, int al) {
+		if (drop > 0.01f) {
 			// the part of the finished render that holds the drop
 			float k = foc / LENS / 1920f * near * drop;
 			float mx = 0, my = -35.5f; // the drop's origin in the render, from its centre
@@ -193,9 +250,6 @@ public final class Scene3D {
 			core.dot(dropX, dropY + 12 * k, 26 * k, glow(0xE9DFFF, 0.60f * alpha * Math.min(1, light)));
 			core.submit(g);
 		}
-		Mesh front = new Mesh(g, RenderPipelines.GUI_NAUSEA_OVERLAY, halo(), w, h, 40);
-		motes(front, w, true);
-		front.submit(g);
 	}
 
 	/** The skin hand's uncurl, or null when it isn't playing. */
@@ -204,20 +258,25 @@ public final class Scene3D {
 	/** Idle sway starts from zero after the opening so nothing jumps. */
 	private float idleIn() { return smooth((form - OPEN) / 1.5f); }
 
+	/** Where the arms turn when they rise, for the right side; the left is mirrored. */
+	private static final float PIVOT_X = 3.38f, PIVOT_Z = 0.37f;
+
 	private void rightHand(GuiGraphicsExtractor g, int w, int h, int al) {
 		if (filmTime >= 0 && film != null) {
 			// a small slide on top of the film brings the fingertip to the drop
 			float k = foc / (LENS * 1920), a = clamp(filmTime / 0.35f);
-			film.draw(g, w, h, filmTime, cx - reach * 0.115f * foc / (DIST * dist), cy, k, (Math.round(al * a) << 24) | 0xFFFFFF);
+			film.draw(g, w, h, filmTime, cx - reach * 0.115f * foc / (DIST * dist), cy, k, (float) Math.toRadians(lower), (Math.round(al * a) << 24) | 0xFFFFFF);
 			return;
 		}
 		int col = (al << 24) | 0xFFFFFF;
 		float dx = -reach * 0.115f + (float) Math.sin(time * 0.6f + 2) * 0.012f * idleIn();
 		float dz = (float) Math.sin(time * 0.8f + 1.4f) * 0.014f * idleIn();
+		float lc = (float) Math.cos(Math.toRadians(lower)), ls = (float) Math.sin(Math.toRadians(lower));
 		int nx = gx + 1, n = nx * (gy + 1);
 		float[] sx = new float[n], sy = new float[n];
 		for (int i = 0; i < n; i++) {
-			if (project(hand[i * 3] + dx, hand[i * 3 + 1], hand[i * 3 + 2] + dz)) { sx[i] = ox; sy[i] = oy; } else sx[i] = Float.NaN;
+			float hx = hand[i * 3] + dx - PIVOT_X, hz = hand[i * 3 + 2] + dz - PIVOT_Z;
+			if (project(PIVOT_X + hx * lc - hz * ls, hand[i * 3 + 1], PIVOT_Z + hx * ls + hz * lc)) { sx[i] = ox; sy[i] = oy; } else sx[i] = Float.NaN;
 		}
 		Mesh m = new Mesh(g, RenderPipelines.GUI_TEXTURED, HAND, w, h, 7000);
 		for (int j = 0; j < gy; j++) for (int i = 0; i < gx; i++) {
@@ -231,8 +290,15 @@ public final class Scene3D {
 		m.submit(g);
 	}
 
-	private void leftHand(GuiGraphicsExtractor g, int w, int h) {
-		float sway = (float) Math.sin(time * 0.7f) * 0.012f * idleIn() - apart, bob = (float) Math.sin(time * 0.9f) * 0.014f * idleIn();
+	private void orbHand(GuiGraphicsExtractor g, int w, int h, boolean isLeft) {
+		Orbs hd = isLeft ? left : right;
+		short[] orbPos = hd.pos;
+		byte[] orbDir = hd.dir, orbLum = hd.lum, orbVis = hd.vis;
+		int orbCount = hd.count, steps = hd.steps;
+		float side = isLeft ? -1 : 1; // which way the arm points
+		float sway = (float) Math.sin(time * (isLeft ? 0.7f : 0.6f) + (isLeft ? 0 : 2)) * 0.012f * idleIn() + side * apart, bob = (float) Math.sin(time * (isLeft ? 0.9f : 0.8f) + (isLeft ? 0 : 1.4f)) * 0.014f * idleIn();
+		float la = (float) Math.toRadians(lower) * side, lc = (float) Math.cos(la), ls = (float) Math.sin(la), pivX = PIVOT_X * side;
+		float sc = (float) Math.cos(spin), ss = (float) Math.sin(spin);
 		float at = clamp(curl) * (steps - 1);
 		int k0 = Math.min(steps - 2, (int) at), k1 = k0 + 1;
 		float kf = at - k0, ks = 8 / 32767f;
@@ -245,22 +311,33 @@ public final class Scene3D {
 			if (vis < 0.02f && form > 1.5f) continue;
 			float x = (orbPos[p0] * (1 - kf) + orbPos[p1] * kf) * ks, y = (orbPos[p0 + 1] * (1 - kf) + orbPos[p1 + 1] * kf) * ks, z = (orbPos[p0 + 2] * (1 - kf) + orbPos[p1 + 2] * kf) * ks;
 			float nx = (orbDir[p0] * (1 - kf) + orbDir[p1] * kf) / 127f, ny = (orbDir[p0 + 1] * (1 - kf) + orbDir[p1 + 1] * kf) / 127f, nz = (orbDir[p0 + 2] * (1 - kf) + orbDir[p1 + 2] * kf) / 127f;
-			float lum = ((orbLum[a0] & 255) * (1 - kf) + (orbLum[a1] & 255) * kf) / 255f, dis = orbLoose[i], along = -x - 0.24f;
-			float a = 1, size = 1;
+			float lum = ((orbLum[a0] & 255) * (1 - kf) + (orbLum[a1] & 255) * kf) / 255f, dis = hd.loose[i], along = side * x - 0.24f;
+			float a = along > armLength ? clamp(1 - (along - armLength) / 1.1f) : 1, size = 1;
+			if (a <= 0) continue;
 			if (form < 1.6f) {
 				// each orb spirals in from the elbow side; the wrist fills first and the fingertips last
 				float start = 0.34f * clamp(1 - along / 2.6f) + 0.12f * rnd[q] - 0.06f;
 				float k = out((form - start) / 0.75f);
 				if (k <= 0.001f) continue;
 				float away = 1 - k, ang = rnd[q + 1] * 6.2832f + away * 2.4f, rad = away * (0.35f + 0.75f * rnd[q + 2]);
-				x -= away * (1.1f + 1.3f * rnd[q + 3]);
+				x += side * away * (1.1f + 1.3f * rnd[q + 3]);
 				y += Math.cos(ang) * rad; z += Math.sin(ang) * rad;
-				a = clamp(k * 1.5f); size = 0.45f + 0.55f * k;
+				a *= clamp(k * 1.5f); size = 0.45f + 0.55f * k;
 				vis = vis + (1 - vis) * away * 0.8f;
 			}
 			float breathe = (float) Math.sin(time * 1.4f - along * 3.2f + rnd[q] * 1.5f) * 0.0035f + (dis > 0 ? (float) Math.sin(time * 0.5f + rnd[q + 1] * 6.28f) * 0.03f * dis : 0);
 			float push = breathe + 0.006f + scatter * (0.10f + 0.55f * rnd[q + 2]);
-			x += nx * push + reach * 0.115f + sway; y += ny * push; z += nz * push + bob;
+			x += nx * push - side * reach * 0.115f + sway; y += ny * push; z += nz * push + bob;
+			if (lower != 0) {
+				float hx = x - pivX, hz = z - PIVOT_Z, n0 = nx;
+				x = pivX + hx * lc - hz * ls; z = PIVOT_Z + hx * ls + hz * lc;
+				nx = n0 * lc - nz * ls; nz = n0 * ls + nz * lc;
+			}
+			if (spin != 0) {
+				float x0 = x, n0 = nx;
+				x = x0 * sc - z * ss; z = x0 * ss + z * sc;
+				nx = n0 * sc - nz * ss; nz = n0 * ss + nz * sc;
+			}
 			if (wave >= 0) {
 				float d = (along - wave) / 0.30f, p = waveStrength * (float) Math.exp(-d * d);
 				lum = Math.min(1.15f, lum + 0.55f * p); size *= 1 + 0.18f * p;
@@ -280,12 +357,12 @@ public final class Scene3D {
 		}
 		Arrays.sort(order, 0, n);
 		Mesh soft = new Mesh(g, RenderPipelines.GUI_NAUSEA_OVERLAY, halo(), w, h, n);
-		Mesh m = new Mesh(g, RenderPipelines.GUI_TEXTURED, ball(), w, h, n);
+		Mesh m = new Mesh(g, onlyLight ? RenderPipelines.GUI_NAUSEA_OVERLAY : RenderPipelines.GUI_TEXTURED, onlyLight ? bead() : ball(), w, h, n);
 		for (int j = 0; j < n; j++) {
 			int i = (int) (order[j] & 0xFFFFF);
 			float l = clamp(L[i]);
 			soft.dot(X[i], Y[i], R[i] * 3.4f, glow(ramp(l), A[i] * (0.05f + 0.16f * l * l)));
-			m.dot(X[i], Y[i], R[i], (Math.round(255 * clamp(A[i])) << 24) | ramp(l));
+			m.dot(X[i], Y[i], R[i], onlyLight ? glow(ramp(l), A[i]) : (Math.round(255 * clamp(A[i])) << 24) | ramp(l));
 		}
 		soft.submit(g);
 		m.submit(g);
@@ -416,6 +493,30 @@ public final class Scene3D {
 			return 0xFF000000 | v << 16 | v << 8 | v;
 		});
 		return halo;
+	}
+
+	private static Identifier bead, tear;
+
+	/** The same little sphere on black, for adding light. */
+	private static Identifier bead() {
+		if (bead == null) bead = make("bead", 48, (x, y) -> {
+			float d = (float) Math.sqrt(x * x + y * y);
+			float a = clamp((0.98f - d) / 0.22f), z = (float) Math.sqrt(Math.max(0, 1 - d * d));
+			int v = Math.round(255 * a * clamp(0.40f + 0.62f * clamp(-0.42f * x - 0.55f * y + 0.72f * z)));
+			return 0xFF000000 | v << 16 | v << 8 | v;
+		});
+		return bead;
+	}
+
+	/** A soft teardrop on black. */
+	private static Identifier tear() {
+		if (tear == null) tear = make("tear", 96, (x, y) -> {
+			float q = y / 0.92f, half = Math.abs(q) >= 1 ? 0 : 0.95f * (float) (Math.sqrt(1 - q * q) * Math.pow((1 + q) / 2, 0.8));
+			float e = clamp((half - Math.abs(x)) / 0.10f), in = clamp(1 - (float) Math.sqrt(x * x * 3 + (y - 0.32f) * (y - 0.32f) * 2.2f) * 1.5f);
+			int v = half <= 0 ? 0 : Math.round(255 * e * (0.45f + 0.55f * in));
+			return 0xFF000000 | v << 16 | v << 8 | v;
+		});
+		return tear;
 	}
 
 	/** A small lit sphere with a soft edge. */

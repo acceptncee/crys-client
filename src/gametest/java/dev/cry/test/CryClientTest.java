@@ -307,6 +307,14 @@ public class CryClientTest implements FabricClientGameTest {
 			ctx.waitTick();
 			ctx.takeScreenshot(String.format("film_%04d", i));
 		}
+		dev.cry.client.gui.Intro.fixedTime = 9;
+		float gs = System.getenv("CRYGHOST") == null ? 4.4f : Float.parseFloat(System.getenv("CRYGHOST"));
+		for (int i = 0; i * gs < 13; i++) {
+			dev.cry.client.gui.ClickGuiScreen.ghostTime = i * gs;
+			ctx.waitTick();
+			ctx.takeScreenshot(String.format("ghost_%04d", i));
+		}
+		dev.cry.client.gui.ClickGuiScreen.ghostTime = -1;
 		dev.cry.client.gui.Intro.fixedTime = -1;
 		ctx.runOnClient(mc -> { ModuleManager.get(dev.cry.client.module.client.MainMenu.class).setEnabled(false); mc.gui.setScreen(new net.minecraft.client.gui.screens.TitleScreen()); });
 		ctx.waitTicks(3);

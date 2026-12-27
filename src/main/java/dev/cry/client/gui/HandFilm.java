@@ -98,8 +98,8 @@ public final class HandFilm {
 		}
 	}
 
-	/** cx, cy is the middle of the view and k the size of one picture pixel. */
-	void draw(GuiGraphicsExtractor g, int w, int h, float time, float cx, float cy, float k, int col) {
+	/** lower turns the picture down around the elbow (radians). cx, cy is the middle of the view and k the size of one picture pixel. */
+	void draw(GuiGraphicsExtractor g, int w, int h, float time, float cx, float cy, float k, float lower, int col) {
 		int want = Math.max(0, Math.min(frames - 1, (int) (time * FPS)));
 		playhead = want;
 		int pick = -1;
@@ -123,7 +123,12 @@ public final class HandFilm {
 		int o = shown * 4;
 		float x = cx + (rects[o] - 1280) * k, y = cy + (rects[o + 1] - 540) * k, fw = rects[o + 2], fh = rects[o + 3];
 		Scene3D.Mesh m = new Scene3D.Mesh(g, RenderPipelines.GUI_TEXTURED, TEX, w, h, 1);
-		m.quad(x, y, x + fw * k, y + fh * k, 0, 0, fw / texW, fh / texH, col);
+		float c = (float) Math.cos(lower), s = (float) Math.sin(lower), ex = cx + 1280 * k, ey = cy - 140 * k;
+		for (int i = 0; i < 4; i++) {
+			boolean r = i == 2 || i == 3, b = i == 1 || i == 2;
+			float dx = x + (r ? fw * k : 0) - ex, dy = y + (b ? fh * k : 0) - ey;
+			m.vert(ex + dx * c + dy * s, ey - dx * s + dy * c, r ? fw / texW : 0, b ? fh / texH : 0, col);
+		}
 		m.submit(g);
 	}
 }
